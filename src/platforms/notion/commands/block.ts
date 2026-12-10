@@ -167,6 +167,10 @@ function parseUpdateContent(content: string): Record<string, unknown> {
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw new Error('Content must be a JSON object')
   }
+  const { format } = parsed as Record<string, unknown>
+  if (format !== undefined && (format === null || typeof format !== 'object' || Array.isArray(format))) {
+    throw new Error('Content format must be a JSON object')
+  }
   return parsed as Record<string, unknown>
 }
 

@@ -2408,6 +2408,128 @@ describe('blockCommand', () => {
       const errorMsg = JSON.parse(errors[0])
       expect(errorMsg.error).toContain('JSON object')
     })
+
+    test('rejects string format before sending a transaction', async () => {
+      // Given
+      const mockInternalRequest = mock(() => Promise.resolve({}))
+      const mockGetCredentials = mock(() => Promise.resolve({ token_v2: 'test-token', space_id: 'space-123' }))
+      const mockResolveSpaceId = mock(() => Promise.resolve('space-123'))
+      const mockGenerateId = mock(() => 'mock-uuid')
+
+      mock.module('../client', () => ({
+        internalRequest: mockInternalRequest,
+      }))
+
+      mock.module('./helpers', () => ({
+        getCredentialsOrExit: mockGetCredentials,
+        generateId: mockGenerateId,
+        resolveSpaceId: mockResolveSpaceId,
+        resolveCollectionViewId: mock(() => Promise.resolve('view-123')),
+        resolveAndSetActiveUserId: mock(() => Promise.resolve()),
+        resolveBacklinkUsers: mock(async () => ({})),
+        resolveDefaultTeamId: mock(async () => undefined),
+        ensureWorkspaceContext: mock(async (creds, workspaceId) => ({
+          workspaceId: workspaceId ?? 'space-mock',
+          tokenV2: (creds && creds.token_v2) || 'test-token',
+          userId: creds && creds.user_id,
+        })),
+        resolveWorkspaceFromTarget: mock(async () => ({ workspaceId: 'space-mock', tokenV2: 'test-token' })),
+        getAccountTokens: mock((creds) => [
+          { token_v2: (creds && creds.token_v2) || 'test-token', user_id: creds && creds.user_id },
+        ]),
+      }))
+
+      const { blockCommand } = await import('./block')
+      const errors: string[] = []
+      const originalError = console.error
+      console.error = (msg: string) => errors.push(msg)
+
+      const mockExit = mock(() => {
+        throw new Error('process.exit called')
+      })
+      const originalExit = process.exit
+      process.exit = mockExit as any
+
+      try {
+        // When
+        await blockCommand.parseAsync(
+          ['update', 'block-123', '--workspace-id', 'space-123', '--content', JSON.stringify({ format: 'wide' })],
+          { from: 'user' },
+        )
+      } catch {
+        // Expected
+      }
+
+      console.error = originalError
+      process.exit = originalExit
+
+      // Then
+      expect(errors.length).toBeGreaterThan(0)
+      const errorMsg = JSON.parse(errors[0])
+      expect(errorMsg.error).toContain('format must be a JSON object')
+      expect(mockInternalRequest.mock.calls.some((call) => (call as any[])[1] === 'saveTransactions')).toBe(false)
+    })
+
+    test('rejects array format before sending a transaction', async () => {
+      // Given
+      const mockInternalRequest = mock(() => Promise.resolve({}))
+      const mockGetCredentials = mock(() => Promise.resolve({ token_v2: 'test-token', space_id: 'space-123' }))
+      const mockResolveSpaceId = mock(() => Promise.resolve('space-123'))
+      const mockGenerateId = mock(() => 'mock-uuid')
+
+      mock.module('../client', () => ({
+        internalRequest: mockInternalRequest,
+      }))
+
+      mock.module('./helpers', () => ({
+        getCredentialsOrExit: mockGetCredentials,
+        generateId: mockGenerateId,
+        resolveSpaceId: mockResolveSpaceId,
+        resolveCollectionViewId: mock(() => Promise.resolve('view-123')),
+        resolveAndSetActiveUserId: mock(() => Promise.resolve()),
+        resolveBacklinkUsers: mock(async () => ({})),
+        resolveDefaultTeamId: mock(async () => undefined),
+        ensureWorkspaceContext: mock(async (creds, workspaceId) => ({
+          workspaceId: workspaceId ?? 'space-mock',
+          tokenV2: (creds && creds.token_v2) || 'test-token',
+          userId: creds && creds.user_id,
+        })),
+        resolveWorkspaceFromTarget: mock(async () => ({ workspaceId: 'space-mock', tokenV2: 'test-token' })),
+        getAccountTokens: mock((creds) => [
+          { token_v2: (creds && creds.token_v2) || 'test-token', user_id: creds && creds.user_id },
+        ]),
+      }))
+
+      const { blockCommand } = await import('./block')
+      const errors: string[] = []
+      const originalError = console.error
+      console.error = (msg: string) => errors.push(msg)
+
+      const mockExit = mock(() => {
+        throw new Error('process.exit called')
+      })
+      const originalExit = process.exit
+      process.exit = mockExit as any
+
+      try {
+        // When
+        await blockCommand.parseAsync(
+          ['update', 'block-123', '--workspace-id', 'space-123', '--content', JSON.stringify({ format: ['wide'] })],
+          { from: 'user' },
+        )
+      } catch {
+        // Expected
+      }
+
+      console.error = originalError
+      process.exit = originalExit
+
+      // Then
+      expect(errors.length).toBeGreaterThan(0)
+      const errorMsg = JSON.parse(errors[0])
+      expect(errorMsg.error).toContain('format must be a JSON object')
+      expect(mockInternalRequest.mock.calls.some((call) => (call as any[])[1] === 'saveTransactions')).toBe(false)
+    })
   })
 
   describe('block delete', () => {

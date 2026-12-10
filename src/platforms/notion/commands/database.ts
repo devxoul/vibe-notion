@@ -874,6 +874,11 @@ async function viewUpdateAction(rawViewId: string, options: ViewUpdateOptions): 
     const viewType = view.type
     const format = view.format ?? {}
 
+    const propsKey = viewPropertiesKey(viewType)
+    if (hasPropertyUpdates && formatUpdates && propsKey in formatUpdates) {
+      throw new Error(`--format cannot set "${propsKey}" together with --show, --hide, --reorder, or --resize`)
+    }
+
     const collection = await resolveCollectionFromView(ctx.tokenV2, view)
     const schema = collection.schema ?? {}
 
@@ -882,7 +887,6 @@ async function viewUpdateAction(rawViewId: string, options: ViewUpdateOptions): 
       nameToId[prop.name] = propId
     }
 
-    const propsKey = viewPropertiesKey(viewType)
     const currentProps = (format[propsKey] ?? []) as ViewProperty[]
 
     const updatedProps = new Map<string, ViewProperty>()
@@ -902,10 +906,7 @@ async function viewUpdateAction(rawViewId: string, options: ViewUpdateOptions): 
 
     const newProps = Array.from(updatedProps.values())
 
-    const spaceId = format.collection_pointer?.spaceId
-    if (!spaceId) {
-      throw new Error('Could not determine space ID from view')
-    }
+    const spaceId = await resolveViewSpaceId(ctx.tokenV2, view)
 
     await internalRequest(ctx.tokenV2, 'saveTransactions', {
       requestId: generateId(),
@@ -947,6 +948,25 @@ async function viewUpdateAction(rawViewId: string, options: ViewUpdateOptions): 
   } catch (error) {
     handleNotionError(error)
   }
+}
+
+async function resolveViewSpaceId(tokenV2: string, view: ViewRecord['value']): Promise<string> {
+  const pointerSpaceId = view.format?.collection_pointer?.spaceId
+  if (pointerSpaceId) return pointerSpaceId
+
+  // Views created without a collection pointer only carry parent_id, so fall back to the parent block.
+  if (view.parent_id) {
+    const blockResp = (await internalRequest(tokenV2, 'syncRecordValues', {
+      requests: [{ pointer: { table: 'block', id: view.parent_id }, version: -1 }],
+    })) as SyncBlockResponse
+    const rawBlock = Object.values(blockResp.recordMap.block ?? {})[0]
+    const block = getRecordValue(rawBlock as unknown as Record<string, unknown>) as
+      | CollectionBlockRecord['value']
+      | undefined
+    if (block?.space_id) return block.space_id
+  }
+
+  throw new Error('Could not determine space ID from view')
 }
 
 function parseJsonObjectOption(flag: string, raw: string): Record<string, unknown> {
