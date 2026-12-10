@@ -2246,9 +2246,9 @@ describe('blockCommand', () => {
       expect(saveCall?.[2].transactions[0]?.operations).toEqual([
         {
           pointer: { table: 'block', id: 'block-123', spaceId: 'space-123' },
-          command: 'update',
-          path: [],
-          args: { format: { width: 100 } },
+          command: 'set',
+          path: ['format', 'width'],
+          args: 100,
         },
       ])
     })
@@ -2318,7 +2318,11 @@ describe('blockCommand', () => {
             '--workspace-id',
             'space-123',
             '--content',
-            JSON.stringify({ properties: { title: [['Hi']], checked: [['Yes']] }, format: { block_color: 'red' } }),
+            JSON.stringify({
+              properties: { title: [['Hi']], checked: [['Yes']] },
+              format: { block_color: 'red' },
+              alive: true,
+            }),
           ],
           { from: 'user' },
         )
@@ -2328,7 +2332,7 @@ describe('blockCommand', () => {
 
       console.log = originalLog
 
-      // Then: one updateBlockPropertyValue per property, then update for the rest
+      // Then: one updateBlockPropertyValue per property, one set per format key, then update for the rest
       const saveCall = mockInternalRequest.mock.calls.find((call) => (call as any[])[1] === 'saveTransactions') as
         | [unknown, unknown, { transactions: Array<{ operations: any[] }> }]
         | undefined
@@ -2337,10 +2341,12 @@ describe('blockCommand', () => {
       expect(operations.map((op) => [op.command, op.path])).toEqual([
         ['updateBlockPropertyValue', ['properties', 'title']],
         ['updateBlockPropertyValue', ['properties', 'checked']],
+        ['set', ['format', 'block_color']],
         ['update', []],
       ])
-      expect(operations[2].args).toEqual({ format: { block_color: 'red' } })
-      expect(operations.some((op) => 'properties' in op.args)).toBe(false)
+      expect(operations[2].args).toBe('red')
+      expect(operations[3].args).toEqual({ alive: true })
+      expect(operations.some((op) => op.command === 'update' && 'format' in op.args)).toBe(false)
     })
 
     test('errors on non-object content', async () => {

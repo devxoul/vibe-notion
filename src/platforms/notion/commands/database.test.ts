@@ -3885,6 +3885,127 @@ describe('database view-update', () => {
     expect(output.length).toBeGreaterThan(0)
   })
 
+  test('sets name, filter, and format keys by path without touching properties', async () => {
+    mock.restore()
+    // Given
+    const mockViewResponse = {
+      recordMap: {
+        collection_view: {
+          'view-1': {
+            value: {
+              id: 'view-1',
+              type: 'table',
+              name: 'Default view',
+              format: {
+                collection_pointer: { id: 'coll-1', spaceId: 'space-123' },
+                table_properties: [
+                  { property: 'title', visible: true },
+                  { property: 'prop1', visible: true },
+                  { property: 'prop2', visible: false },
+                ],
+              },
+              parent_id: 'block-1',
+            },
+          },
+        },
+      },
+    }
+    const mockCollectionResponse = {
+      recordMap: {
+        collection: {
+          'coll-1': {
+            value: {
+              id: 'coll-1',
+              schema: {
+                title: { name: 'Name', type: 'title' },
+                prop1: { name: 'Status', type: 'select' },
+                prop2: { name: 'Priority', type: 'select' },
+              },
+            },
+          },
+        },
+      },
+    }
+
+    const mockInternalRequest = mock((_token: string, endpoint: string, body: Record<string, unknown>) => {
+      if (endpoint === 'saveTransactions') return Promise.resolve({})
+      if (endpoint === 'syncRecordValues') {
+        const requests = body.requests as Array<{ pointer: { table: string } }>
+        if (requests[0]?.pointer.table === 'collection_view') {
+          return Promise.resolve(mockViewResponse)
+        }
+        if (requests[0]?.pointer.table === 'collection') {
+          return Promise.resolve(mockCollectionResponse)
+        }
+      }
+      return Promise.resolve({})
+    })
+    const mockGetCredentials = mock(() => Promise.resolve({ token_v2: 'test-token' }))
+
+    mock.module('../client', () => ({
+      internalRequest: mockInternalRequest,
+    }))
+
+    mock.module('./helpers', () => ({
+      getCredentialsOrExit: mockGetCredentials,
+      generateId: mock(() => 'mock-uuid'),
+      resolveSpaceId: mock(async () => 'space-123'),
+      resolveCollectionViewId: mock(async () => 'view-123'),
+      resolveAndSetActiveUserId: mock(async () => {}),
+      resolveBacklinkUsers: mock(async () => ({})),
+      resolveDefaultTeamId: mock(async () => undefined),
+      ensureWorkspaceContext: mock(async (creds, workspaceId) => ({
+        workspaceId: workspaceId ?? 'space-mock',
+        tokenV2: (creds && creds.token_v2) || 'test-token',
+        userId: creds && creds.user_id,
+      })),
+      resolveWorkspaceFromTarget: mock(async () => ({ workspaceId: 'space-mock', tokenV2: 'test-token' })),
+      getAccountTokens: mock((creds) => [
+        { token_v2: (creds && creds.token_v2) || 'test-token', user_id: creds && creds.user_id },
+      ]),
+    }))
+
+    const { databaseCommand } = await import('./database')
+
+    const output: string[] = []
+    const originalLog = console.log
+    console.log = (msg: string) => output.push(msg)
+
+    try {
+      // When
+      await databaseCommand.parseAsync(
+        [
+          'view-update',
+          'view-1',
+          '--workspace-id',
+          'space-123',
+          '--name',
+          'Open',
+          '--filter',
+          '{"operator":"and","filters":[]}',
+          '--format',
+          '{"show_page_icon":false}',
+        ],
+        { from: 'user' },
+      )
+    } finally {
+      console.log = originalLog
+    }
+
+    // Then
+    const saveCall = mockInternalRequest.mock.calls.find(
+      (call) => (call as unknown[])[1] === 'saveTransactions',
+    ) as unknown as [string, string, Record<string, unknown>] | undefined
+    expect(saveCall).toBeDefined()
+    const operations = (saveCall![2] as any).transactions[0].operations
+    expect(operations.map((op: { path: string[]; args: unknown }) => [op.path, op.args])).toEqual([
+      [['format', 'show_page_icon'], false],
+      [['name'], 'Open'],
+      [['query2', 'filter'], { operator: 'and', filters: [] }],
+    ])
+    expect(output.length).toBeGreaterThan(0)
+  })
+
   test('appends unmentioned properties preserving their relative order', async () => {
     mock.restore()
     // Given

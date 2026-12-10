@@ -75,7 +75,7 @@ type SaveOperation = {
   }
   command: 'set' | 'listAfter' | 'listBefore' | 'update' | 'listRemove' | 'updateBlockPropertyValue'
   path: string[]
-  args: Record<string, unknown>
+  args: unknown
 }
 
 type SaveTransactionsRequest = {
@@ -470,7 +470,7 @@ export async function handleBlockUpdate(
 
   // Notion rejects `update` that carries `properties` with a 400, so each property
   // goes through `updateBlockPropertyValue`. Properties not sent stay untouched.
-  const { properties, ...rest } = content
+  const { properties, format, ...rest } = content
   const operations: SaveOperation[] = Object.entries((properties ?? {}) as Record<string, unknown>).map(
     ([propId, value]) => ({
       pointer: { table: 'block', id: blockId, spaceId },
@@ -479,6 +479,16 @@ export async function handleBlockUpdate(
       args: { primitiveOp: { command: 'set', args: value } },
     }),
   )
+  // A top-level `update` replaces `format` as a whole, so each key is set on its own path
+  // to keep keys that were not sent (e.g. `collection_pointer`).
+  for (const [key, value] of Object.entries((format ?? {}) as Record<string, unknown>)) {
+    operations.push({
+      pointer: { table: 'block', id: blockId, spaceId },
+      command: 'set',
+      path: ['format', key],
+      args: value,
+    })
+  }
   if (Object.keys(rest).length > 0) {
     operations.push({
       pointer: { table: 'block', id: blockId, spaceId },
