@@ -89,6 +89,7 @@ export function formatBlockValue(
   collection_id?: string
   view_ids?: string[]
   table_column_order?: string[]
+  format?: Record<string, unknown>
 } {
   const content = toStringArray(block.content)
   const type = toStringValue(block.type)
@@ -96,6 +97,7 @@ export function formatBlockValue(
   const viewIds = isCollection ? toStringArray(block.view_ids) : []
   const collectionId = isCollection ? toOptionalString(block.collection_id) : undefined
   const spaceId = toOptionalString(block.space_id)
+  const format = toRecord(block.format)
 
   const columnOrder = type === 'table' ? extractTableColumnOrder(block) : []
   const rowColumnOrder =
@@ -118,6 +120,7 @@ export function formatBlockValue(
     ...(collectionId ? { collection_id: collectionId } : {}),
     ...(viewIds.length > 0 ? { view_ids: viewIds } : {}),
     ...(columnOrder.length > 0 ? { table_column_order: columnOrder } : {}),
+    ...(format && Object.keys(format).length > 0 ? { format } : {}),
   }
 }
 
