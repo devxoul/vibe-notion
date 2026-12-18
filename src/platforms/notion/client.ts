@@ -1,3 +1,4 @@
+import { NOTION_API_BASE_URL } from '@/platforms/notion/api-url'
 import { CredentialManager } from '@/platforms/notion/credential-manager'
 import { BROWSER_USER_AGENT } from '@/platforms/notion/request-headers'
 import { TokenExtractor } from '@/platforms/notion/token-extractor'
@@ -38,7 +39,7 @@ async function doRequest(tokenV2: string, endpoint: string, body: Record<string,
     headers['x-notion-space-id'] = activeSpaceId
   }
 
-  return fetch(`https://www.notion.so/api/v3/${endpoint}`, {
+  return fetch(`${NOTION_API_BASE_URL}/${endpoint}`, {
     method: 'POST',
     headers,
     body: JSON.stringify(body),

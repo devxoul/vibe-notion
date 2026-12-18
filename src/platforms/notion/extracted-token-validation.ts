@@ -1,3 +1,4 @@
+import { NOTION_API_BASE_URL } from '@/platforms/notion/api-url'
 import { BROWSER_USER_AGENT } from '@/platforms/notion/request-headers'
 import type { ExtractedToken } from '@/platforms/notion/token-extractor'
 
@@ -26,7 +27,7 @@ export function maskToken(token: string): string {
 }
 
 export async function validateTokenV2(tokenV2: string): Promise<void> {
-  const response = await fetch('https://www.notion.so/api/v3/getSpaces', {
+  const response = await fetch(`${NOTION_API_BASE_URL}/getSpaces`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
