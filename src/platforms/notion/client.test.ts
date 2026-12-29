@@ -28,7 +28,7 @@ describe('internalRequest', () => {
     // Then
     expect(mockFetch).toHaveBeenCalledTimes(1)
     const [url, options] = mockFetch.mock.calls[0]
-    expect(url).toBe('https://www.notion.so/api/v3/testEndpoint')
+    expect(url).toBe('https://app.notion.com/api/v3/testEndpoint')
     expect(options.method).toBe('POST')
     expect(options.headers).toEqual({
       'Content-Type': 'application/json',
