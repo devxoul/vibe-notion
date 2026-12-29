@@ -1,7 +1,7 @@
 ---
 name: vibe-notion
 description: Interact with Notion using the unofficial private API - pages, databases, blocks, search, users, comments
-version: 1.11.7
+version: 1.12.0
 allowed-tools: Bash(vibe-notion:*)
 metadata:
   openclaw:

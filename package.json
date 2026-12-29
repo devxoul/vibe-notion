@@ -1,6 +1,6 @@
 {
   "name": "vibe-notion",
-  "version": "1.11.7",
+  "version": "1.12.0",
   "description": "Notion API CLI for AI agents",
   "license": "MIT",
   "repository": {
