@@ -2246,9 +2246,9 @@ describe('blockCommand', () => {
       expect(saveCall?.[2].transactions[0]?.operations).toEqual([
         {
           pointer: { table: 'block', id: 'block-123', spaceId: 'space-123' },
-          command: 'update',
-          path: [],
-          args: { format: { width: 100 } },
+          command: 'set',
+          path: ['format', 'width'],
+          args: 100,
         },
       ])
     })
@@ -2318,7 +2318,11 @@ describe('blockCommand', () => {
             '--workspace-id',
             'space-123',
             '--content',
-            JSON.stringify({ properties: { title: [['Hi']], checked: [['Yes']] }, format: { block_color: 'red' } }),
+            JSON.stringify({
+              properties: { title: [['Hi']], checked: [['Yes']] },
+              format: { block_color: 'red' },
+              alive: true,
+            }),
           ],
           { from: 'user' },
         )
@@ -2328,7 +2332,7 @@ describe('blockCommand', () => {
 
       console.log = originalLog
 
-      // Then: one updateBlockPropertyValue per property, then update for the rest
+      // Then: one updateBlockPropertyValue per property, one set per format key, then update for the rest
       const saveCall = mockInternalRequest.mock.calls.find((call) => (call as any[])[1] === 'saveTransactions') as
         | [unknown, unknown, { transactions: Array<{ operations: any[] }> }]
         | undefined
@@ -2337,10 +2341,12 @@ describe('blockCommand', () => {
       expect(operations.map((op) => [op.command, op.path])).toEqual([
         ['updateBlockPropertyValue', ['properties', 'title']],
         ['updateBlockPropertyValue', ['properties', 'checked']],
+        ['set', ['format', 'block_color']],
         ['update', []],
       ])
-      expect(operations[2].args).toEqual({ format: { block_color: 'red' } })
-      expect(operations.some((op) => 'properties' in op.args)).toBe(false)
+      expect(operations[2].args).toBe('red')
+      expect(operations[3].args).toEqual({ alive: true })
+      expect(operations.some((op) => op.command === 'update' && 'format' in op.args)).toBe(false)
     })
 
     test('errors on non-object content', async () => {
@@ -2401,6 +2407,128 @@ describe('blockCommand', () => {
       expect(errors.length).toBeGreaterThan(0)
       const errorMsg = JSON.parse(errors[0])
       expect(errorMsg.error).toContain('JSON object')
+    })
+
+    test('rejects string format before sending a transaction', async () => {
+      // Given
+      const mockInternalRequest = mock(() => Promise.resolve({}))
+      const mockGetCredentials = mock(() => Promise.resolve({ token_v2: 'test-token', space_id: 'space-123' }))
+      const mockResolveSpaceId = mock(() => Promise.resolve('space-123'))
+      const mockGenerateId = mock(() => 'mock-uuid')
+
+      mock.module('../client', () => ({
+        internalRequest: mockInternalRequest,
+      }))
+
+      mock.module('./helpers', () => ({
+        getCredentialsOrExit: mockGetCredentials,
+        generateId: mockGenerateId,
+        resolveSpaceId: mockResolveSpaceId,
+        resolveCollectionViewId: mock(() => Promise.resolve('view-123')),
+        resolveAndSetActiveUserId: mock(() => Promise.resolve()),
+        resolveBacklinkUsers: mock(async () => ({})),
+        resolveDefaultTeamId: mock(async () => undefined),
+        ensureWorkspaceContext: mock(async (creds, workspaceId) => ({
+          workspaceId: workspaceId ?? 'space-mock',
+          tokenV2: (creds && creds.token_v2) || 'test-token',
+          userId: creds && creds.user_id,
+        })),
+        resolveWorkspaceFromTarget: mock(async () => ({ workspaceId: 'space-mock', tokenV2: 'test-token' })),
+        getAccountTokens: mock((creds) => [
+          { token_v2: (creds && creds.token_v2) || 'test-token', user_id: creds && creds.user_id },
+        ]),
+      }))
+
+      const { blockCommand } = await import('./block')
+      const errors: string[] = []
+      const originalError = console.error
+      console.error = (msg: string) => errors.push(msg)
+
+      const mockExit = mock(() => {
+        throw new Error('process.exit called')
+      })
+      const originalExit = process.exit
+      process.exit = mockExit as any
+
+      try {
+        // When
+        await blockCommand.parseAsync(
+          ['update', 'block-123', '--workspace-id', 'space-123', '--content', JSON.stringify({ format: 'wide' })],
+          { from: 'user' },
+        )
+      } catch {
+        // Expected
+      }
+
+      console.error = originalError
+      process.exit = originalExit
+
+      // Then
+      expect(errors.length).toBeGreaterThan(0)
+      const errorMsg = JSON.parse(errors[0])
+      expect(errorMsg.error).toContain('format must be a JSON object')
+      expect(mockInternalRequest.mock.calls.some((call) => (call as any[])[1] === 'saveTransactions')).toBe(false)
+    })
+
+    test('rejects array format before sending a transaction', async () => {
+      // Given
+      const mockInternalRequest = mock(() => Promise.resolve({}))
+      const mockGetCredentials = mock(() => Promise.resolve({ token_v2: 'test-token', space_id: 'space-123' }))
+      const mockResolveSpaceId = mock(() => Promise.resolve('space-123'))
+      const mockGenerateId = mock(() => 'mock-uuid')
+
+      mock.module('../client', () => ({
+        internalRequest: mockInternalRequest,
+      }))
+
+      mock.module('./helpers', () => ({
+        getCredentialsOrExit: mockGetCredentials,
+        generateId: mockGenerateId,
+        resolveSpaceId: mockResolveSpaceId,
+        resolveCollectionViewId: mock(() => Promise.resolve('view-123')),
+        resolveAndSetActiveUserId: mock(() => Promise.resolve()),
+        resolveBacklinkUsers: mock(async () => ({})),
+        resolveDefaultTeamId: mock(async () => undefined),
+        ensureWorkspaceContext: mock(async (creds, workspaceId) => ({
+          workspaceId: workspaceId ?? 'space-mock',
+          tokenV2: (creds && creds.token_v2) || 'test-token',
+          userId: creds && creds.user_id,
+        })),
+        resolveWorkspaceFromTarget: mock(async () => ({ workspaceId: 'space-mock', tokenV2: 'test-token' })),
+        getAccountTokens: mock((creds) => [
+          { token_v2: (creds && creds.token_v2) || 'test-token', user_id: creds && creds.user_id },
+        ]),
+      }))
+
+      const { blockCommand } = await import('./block')
+      const errors: string[] = []
+      const originalError = console.error
+      console.error = (msg: string) => errors.push(msg)
+
+      const mockExit = mock(() => {
+        throw new Error('process.exit called')
+      })
+      const originalExit = process.exit
+      process.exit = mockExit as any
+
+      try {
+        // When
+        await blockCommand.parseAsync(
+          ['update', 'block-123', '--workspace-id', 'space-123', '--content', JSON.stringify({ format: ['wide'] })],
+          { from: 'user' },
+        )
+      } catch {
+        // Expected
+      }
+
+      console.error = originalError
+      process.exit = originalExit
+
+      // Then
+      expect(errors.length).toBeGreaterThan(0)
+      const errorMsg = JSON.parse(errors[0])
+      expect(errorMsg.error).toContain('format must be a JSON object')
+      expect(mockInternalRequest.mock.calls.some((call) => (call as any[])[1] === 'saveTransactions')).toBe(false)
     })
   })
 

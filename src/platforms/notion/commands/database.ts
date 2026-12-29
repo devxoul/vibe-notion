@@ -162,6 +162,9 @@ type ViewUpdateOptions = WorkspaceOptions & {
   hide?: string
   reorder?: string
   resize?: string
+  name?: string
+  filter?: string
+  format?: string
 }
 
 type ViewListOptions = WorkspaceOptions
@@ -841,6 +844,8 @@ async function viewGetAction(rawViewId: string, options: ViewGetOptions): Promis
       type: viewType,
       name: (view.name as string) || '',
       properties,
+      format,
+      ...(view.query2 ? { query2: view.query2 } : {}),
     }
 
     console.log(formatOutput(output, options.pretty))
@@ -858,13 +863,21 @@ async function viewUpdateAction(rawViewId: string, options: ViewUpdateOptions): 
       warnIfMissing: ctx.workspaceSource === 'explicit',
     })
 
-    if (!options.show && !options.hide && !options.reorder && !options.resize) {
-      throw new Error('Provide --show, --hide, --reorder, or --resize')
+    const hasPropertyUpdates = Boolean(options.show || options.hide || options.reorder || options.resize)
+    if (!hasPropertyUpdates && options.name === undefined && !options.filter && !options.format) {
+      throw new Error('Provide --show, --hide, --reorder, --resize, --name, --filter, or --format')
     }
+    const filter = options.filter ? parseJsonObjectOption('--filter', options.filter) : undefined
+    const formatUpdates = options.format ? parseJsonObjectOption('--format', options.format) : undefined
 
     const view = await fetchView(ctx.tokenV2, viewId)
     const viewType = view.type
     const format = view.format ?? {}
+
+    const propsKey = viewPropertiesKey(viewType)
+    if (hasPropertyUpdates && formatUpdates && propsKey in formatUpdates) {
+      throw new Error(`--format cannot set "${propsKey}" together with --show, --hide, --reorder, or --resize`)
+    }
 
     const collection = await resolveCollectionFromView(ctx.tokenV2, view)
     const schema = collection.schema ?? {}
@@ -874,7 +887,6 @@ async function viewUpdateAction(rawViewId: string, options: ViewUpdateOptions): 
       nameToId[prop.name] = propId
     }
 
-    const propsKey = viewPropertiesKey(viewType)
     const currentProps = (format[propsKey] ?? []) as ViewProperty[]
 
     const updatedProps = new Map<string, ViewProperty>()
@@ -894,10 +906,7 @@ async function viewUpdateAction(rawViewId: string, options: ViewUpdateOptions): 
 
     const newProps = Array.from(updatedProps.values())
 
-    const spaceId = format.collection_pointer?.spaceId
-    if (!spaceId) {
-      throw new Error('Could not determine space ID from view')
-    }
+    const spaceId = await resolveViewSpaceId(ctx.tokenV2, view)
 
     await internalRequest(ctx.tokenV2, 'saveTransactions', {
       requestId: generateId(),
@@ -905,14 +914,14 @@ async function viewUpdateAction(rawViewId: string, options: ViewUpdateOptions): 
         {
           id: generateId(),
           spaceId,
-          operations: [
-            {
-              pointer: { table: 'collection_view', id: viewId, spaceId },
-              command: 'set',
-              path: ['format', propsKey],
-              args: newProps,
-            },
-          ],
+          operations: buildViewUpdateOperations({
+            pointer: { table: 'collection_view', id: viewId, spaceId },
+            propsKey,
+            properties: hasPropertyUpdates ? newProps : undefined,
+            name: options.name,
+            filter,
+            format: formatUpdates,
+          }),
         },
       ],
     })
@@ -930,6 +939,8 @@ async function viewUpdateAction(rawViewId: string, options: ViewUpdateOptions): 
           type: viewType,
           name: (updatedView.name as string) || '',
           properties,
+          format: updatedFormat,
+          ...(updatedView.query2 ? { query2: updatedView.query2 } : {}),
         },
         options.pretty,
       ),
@@ -937,6 +948,63 @@ async function viewUpdateAction(rawViewId: string, options: ViewUpdateOptions): 
   } catch (error) {
     handleNotionError(error)
   }
+}
+
+async function resolveViewSpaceId(tokenV2: string, view: ViewRecord['value']): Promise<string> {
+  const pointerSpaceId = view.format?.collection_pointer?.spaceId
+  if (pointerSpaceId) return pointerSpaceId
+
+  // Views created without a collection pointer only carry parent_id, so fall back to the parent block.
+  if (view.parent_id) {
+    const blockResp = (await internalRequest(tokenV2, 'syncRecordValues', {
+      requests: [{ pointer: { table: 'block', id: view.parent_id }, version: -1 }],
+    })) as SyncBlockResponse
+    const rawBlock = Object.values(blockResp.recordMap.block ?? {})[0]
+    const block = getRecordValue(rawBlock as unknown as Record<string, unknown>) as
+      | CollectionBlockRecord['value']
+      | undefined
+    if (block?.space_id) return block.space_id
+  }
+
+  throw new Error('Could not determine space ID from view')
+}
+
+function parseJsonObjectOption(flag: string, raw: string): Record<string, unknown> {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    throw new Error(`${flag} must be valid JSON`)
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error(`${flag} must be a JSON object`)
+  }
+  return parsed as Record<string, unknown>
+}
+
+function buildViewUpdateOperations(input: {
+  pointer: { table: 'collection_view'; id: string; spaceId: string }
+  propsKey: string
+  properties?: ViewProperty[]
+  name?: string
+  filter?: Record<string, unknown>
+  format?: Record<string, unknown>
+}): Array<{ pointer: typeof input.pointer; command: 'set'; path: string[]; args: unknown }> {
+  const { pointer } = input
+  const operations: Array<{ pointer: typeof input.pointer; command: 'set'; path: string[]; args: unknown }> = []
+  if (input.properties) {
+    operations.push({ pointer, command: 'set', path: ['format', input.propsKey], args: input.properties })
+  }
+  for (const [key, value] of Object.entries(input.format ?? {})) {
+    operations.push({ pointer, command: 'set', path: ['format', key], args: value })
+  }
+  if (input.name !== undefined) {
+    operations.push({ pointer, command: 'set', path: ['name'], args: input.name })
+  }
+  if (input.filter) {
+    operations.push({ pointer, command: 'set', path: ['query2', 'filter'], args: input.filter })
+  }
+  return operations
 }
 
 function parseCommaSeparatedNames(raw?: string): string[] {
@@ -1729,7 +1797,7 @@ export const databaseCommand = new Command('database')
   )
   .addCommand(
     new Command('view-update')
-      .description('Update property visibility, column order, and column widths on a view')
+      .description('Update property visibility, column order, column widths, name, filter, and format on a view')
       .argument('<view_id>')
       .option('--workspace-id <id>', WORKSPACE_ID_OPTION_DESC)
       .option('--show <names>', 'Comma-separated property names to show')
@@ -1738,6 +1806,12 @@ export const databaseCommand = new Command('database')
       .option(
         '--resize <json>',
         'JSON object mapping property names to widths in pixels (e.g. \'{"Name":200,"Status":150}\')',
+      )
+      .option('--name <name>', 'Rename the view')
+      .option('--filter <json>', 'Set the view filter (query2.filter) as JSON, using property IDs')
+      .option(
+        '--format <json>',
+        'JSON object of view format keys to set; other keys are kept (e.g. \'{"table_wrap":true}\')',
       )
       .option('--pretty', 'Pretty print JSON output')
       .action(viewUpdateAction),

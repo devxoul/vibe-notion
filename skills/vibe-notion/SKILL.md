@@ -274,6 +274,11 @@ vibe-notion database view-update <view_id> --workspace-id <workspace_id> --reord
 # Resize columns (JSON mapping property names to pixel widths)
 vibe-notion database view-update <view_id> --workspace-id <workspace_id> --resize '{"Name":200,"Status":150}' --pretty
 
+# Rename a view, set its filter (query2.filter, property IDs), or set format keys (other keys are kept)
+vibe-notion database view-update <view_id> --workspace-id <workspace_id> --name "Open" --pretty
+vibe-notion database view-update <view_id> --workspace-id <workspace_id> --filter '{"operator":"and","filters":[{"property":"<property_id>","filter":{"operator":"enum_is","value":{"type":"exact","value":"Done"}}}]}' --pretty
+vibe-notion database view-update <view_id> --workspace-id <workspace_id> --format '{"show_page_icon":false}' --pretty
+
 # List all views for a database
 vibe-notion database view-list <database_id> --workspace-id <workspace_id> --pretty
 
@@ -344,6 +349,8 @@ vibe-notion block append <parent_id> --workspace-id <workspace_id> --before <blo
 
 # Update a block
 vibe-notion block update <block_id> --workspace-id <workspace_id> --content '{"properties":{"title":[["Updated text"]]}}' --pretty
+# format keys are set one by one, so keys not sent are kept (e.g. hide an inline database title)
+vibe-notion block update <block_id> --workspace-id <workspace_id> --content '{"format":{"hide_inline_collection_name":true}}' --pretty
 
 # Delete a block
 vibe-notion block delete <block_id> --workspace-id <workspace_id> --pretty
